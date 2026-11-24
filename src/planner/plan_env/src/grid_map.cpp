@@ -125,7 +125,6 @@ void GridMap::initMap(rclcpp::Node::SharedPtr node)
 
   md_.raycast_num_ = 0;
 
-  md_.proj_points_.resize(640 * 480 / mp_.skip_pixel_ / mp_.skip_pixel_);
   md_.proj_points_cnt = 0;
 
   md_.cam2body_ << 0.0, 0.0, 1.0, 0.0,
@@ -148,10 +147,22 @@ void GridMap::initMap(rclcpp::Node::SharedPtr node)
     pose_sub_ = std::make_shared<message_filters::Subscriber<geometry_msgs::msg::PoseStamped>>(
         node_, "grid_map/pose", rclcpp::QoS(25).get_rmw_qos_profile());
 
-    sync_image_pose_ = std::make_shared<message_filters::Synchronizer<SyncPolicyImagePose>>(
-        SyncPolicyImagePose(100), *depth_sub_, *pose_sub_);
-    sync_image_pose_->registerCallback(
-        std::bind(&GridMap::depthPoseCallback, this, std::placeholders::_1, std::placeholders::_2));
+    if (node_->declare_parameter("grid_map/use_camera_info", false))
+    {
+      info_sub_ = std::make_shared<message_filters::Subscriber<CameraInfo>>(
+          node_, "grid_map/camera_info", rclcpp::QoS(25).get_rmw_qos_profile());
+      calibrated_depth_ = std::make_shared<message_filters::Synchronizer<CalibratedDepth>>(
+          CalibratedDepth(30), *depth_sub_, *pose_sub_, *info_sub_);
+      calibrated_depth_->registerCallback(std::bind(&GridMap::calibratedDepthCallback, this,
+          std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
+    }
+    else
+    {
+      sync_image_pose_ = std::make_shared<message_filters::Synchronizer<SyncPolicyImagePose>>(
+          SyncPolicyImagePose(100), *depth_sub_, *pose_sub_);
+      sync_image_pose_->registerCallback(
+          std::bind(&GridMap::depthPoseCallback, this, std::placeholders::_1, std::placeholders::_2));
+    }
   }
   else if (mp_.pose_type_ == ODOMETRY)
   {
@@ -267,6 +278,14 @@ void GridMap::projectDepthImage()
   int cols = md_.depth_image_.cols;
   int rows = md_.depth_image_.rows;
   int skip_pix = mp_.skip_pixel_;
+  if (skip_pix < 1 || mp_.depth_filter_margin_ < 0)
+  {
+    RCLCPP_ERROR_THROTTLE(node_->get_logger(), *node_->get_clock(), 5000, "Invalid depth sampling parameters");
+    return;
+  }
+  const size_t sampled_cols = (cols + skip_pix - 1) / skip_pix;
+  const size_t sampled_rows = (rows + skip_pix - 1) / skip_pix;
+  md_.proj_points_.resize(sampled_cols * sampled_rows);
 
   double depth;
 
@@ -282,7 +301,7 @@ void GridMap::projectDepthImage()
       {
 
         Eigen::Vector3d proj_pt;
-        depth = (*row_ptr++) / mp_.k_depth_scaling_factor_;
+        depth = row_ptr[u] / mp_.k_depth_scaling_factor_;
         proj_pt(0) = (u - mp_.cx_) * depth / mp_.fx_;
         proj_pt(1) = (v - mp_.cy_) * depth / mp_.fy_;
         proj_pt(2) = depth;
@@ -311,20 +330,19 @@ void GridMap::projectDepthImage()
 
       for (int v = mp_.depth_filter_margin_; v < rows - mp_.depth_filter_margin_; v += mp_.skip_pixel_)
       {
-        row_ptr = md_.depth_image_.ptr<uint16_t>(v) + mp_.depth_filter_margin_;
+        row_ptr = md_.depth_image_.ptr<uint16_t>(v);
 
         for (int u = mp_.depth_filter_margin_; u < cols - mp_.depth_filter_margin_;
              u += mp_.skip_pixel_)
         {
 
-          depth = (*row_ptr) * inv_factor;
-          row_ptr = row_ptr + mp_.skip_pixel_;
+          depth = row_ptr[u] * inv_factor;
 
           // filter depth
           // depth += rand_noise_(eng_);
           // if (depth > 0.01) depth += rand_noise2_(eng_);
 
-          if (*row_ptr == 0)
+          if (row_ptr[u] == 0)
           {
             depth = mp_.max_ray_length_ + 0.1;
           }
@@ -753,6 +771,28 @@ void GridMap::updateOccupancyCallback()
 
   md_.occ_need_update_ = false;
   md_.local_updated_ = false;
+}
+
+void GridMap::calibratedDepthCallback(const sensor_msgs::msg::Image::ConstSharedPtr &img,
+                                      const geometry_msgs::msg::PoseStamped::ConstSharedPtr &pose,
+                                      const sensor_msgs::msg::CameraInfo::ConstSharedPtr &info)
+{
+  const auto &p = info->p;
+  if (img->encoding != "16UC1" || pose->header.frame_id != mp_.frame_id_ ||
+      img->header.frame_id != info->header.frame_id ||
+      img->width != info->width || img->height != info->height ||
+      !(p[0] > 0 && p[5] > 0) || !std::isfinite(p[0]) || !std::isfinite(p[5]) ||
+      !std::isfinite(p[2]) || !std::isfinite(p[6]))
+  {
+    RCLCPP_WARN_THROTTLE(node_->get_logger(), *node_->get_clock(), 5000,
+                         "Depth frame, pose, or rectified intrinsics do not match");
+    return;
+  }
+  mp_.fx_ = p[0];
+  mp_.fy_ = p[5];
+  mp_.cx_ = p[2];
+  mp_.cy_ = p[6];
+  depthPoseCallback(img, pose);
 }
 
 void GridMap::depthPoseCallback(const sensor_msgs::msg::Image::ConstPtr &img,

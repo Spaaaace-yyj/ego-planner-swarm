@@ -6,6 +6,7 @@
 #include <cv_bridge/cv_bridge.h>
 #include <geometry_msgs/msg/pose_stamped.hpp>
 #include <iostream>
+#include <sensor_msgs/msg/camera_info.hpp>
 #include <random>
 #include <nav_msgs/msg/odometry.hpp>
 #include <queue>
@@ -204,6 +205,9 @@ private:
   MappingData md_;
 
   // get depth image and camera pose
+  void calibratedDepthCallback(const sensor_msgs::msg::Image::ConstSharedPtr &img,
+                               const geometry_msgs::msg::PoseStamped::ConstSharedPtr &pose,
+                               const sensor_msgs::msg::CameraInfo::ConstSharedPtr &info);
   void depthPoseCallback(const sensor_msgs::msg::Image::ConstPtr &img,
                          const geometry_msgs::msg::PoseStamped::ConstPtr &pose);
   void extrinsicCallback(const nav_msgs::msg::Odometry::ConstPtr &odom);
@@ -239,6 +243,11 @@ private:
   std::shared_ptr<message_filters::Subscriber<sensor_msgs::msg::Image>> depth_sub_;
   std::shared_ptr<message_filters::Subscriber<geometry_msgs::msg::PoseStamped>> pose_sub_;
   std::shared_ptr<message_filters::Subscriber<nav_msgs::msg::Odometry>> odom_sub_;
+  using CameraInfo = sensor_msgs::msg::CameraInfo;
+  using CalibratedDepth = message_filters::sync_policies::ExactTime<
+      sensor_msgs::msg::Image, geometry_msgs::msg::PoseStamped, CameraInfo>;
+  std::shared_ptr<message_filters::Subscriber<CameraInfo>> info_sub_;
+  std::shared_ptr<message_filters::Synchronizer<CalibratedDepth>> calibrated_depth_;
   SynchronizerImagePose sync_image_pose_;
   SynchronizerImageOdom sync_image_odom_;
 
