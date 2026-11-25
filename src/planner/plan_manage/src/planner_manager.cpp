@@ -1,6 +1,7 @@
 // #include <fstream>
 #include <ego_planner/planner_manager.h>
 #include <thread>
+#include "bspline_opt/terminal_constraints.hpp"
 #include "visualization_msgs/msg/marker.hpp" // zx-todo
 
 namespace ego_planner
@@ -61,6 +62,11 @@ namespace ego_planner
     }
 
     bspline_optimizer_->setLocalTargetPt(local_target_pt);
+    if (bspline_optimizer_->fixedTerminal() && grid_map_->getInflateOccupancy(local_target_pt))
+    {
+      RCLCPP_WARN(rclcpp::get_logger("ego_planner"), "Fixed goal is occupied/outside map; planning rejected");
+      return false;
+    }
 
     rclcpp::Time t_start = rclcpp::Clock().now();
     rclcpp::Duration t_init(0, 0), t_opt(0, 0), t_refine(0, 0);
@@ -220,6 +226,8 @@ namespace ego_planner
     // 将轨迹变为B样条轨迹
     Eigen::MatrixXd ctrl_pts, ctrl_pts_temp;
     UniformBspline::parameterizeToBspline(ts, point_set, start_end_derivatives, ctrl_pts);
+    if (bspline_optimizer_->fixedTerminal())
+      constrainCubicTerminal(ctrl_pts, ts, local_target_pt, local_target_vel, Eigen::Vector3d::Zero());
 
     vector<std::pair<int, int>> segments;
     segments = bspline_optimizer_->initControlPoints(ctrl_pts, true);
@@ -330,6 +338,15 @@ namespace ego_planner
     // t_refine = ros::Time::now() - t_start;
     t_refine = rclcpp::Clock().now() - t_start;
 
+    // Fixed-goal execution validates the complete curve before publication.
+    if (bspline_optimizer_->fixedTerminal() &&
+        !completeSplineClear(pos, grid_map_->getResolution(), [this](const Eigen::Vector3d& p) {
+          return grid_map_->getInflateOccupancy(p) != 0;
+        }))
+    {
+      RCLCPP_WARN(rclcpp::get_logger("ego_planner"), "Fixed-goal trajectory collides; publication rejected");
+      return false;
+    }
     // save planned results
     updateTrajInfo(pos, clock_->now());
 
@@ -564,6 +581,7 @@ namespace ego_planner
                                          Eigen::MatrixXd &ctrl_pts, double &dt, double &time_inc)
   {
     double time_origin = bspline.getTimeSum();
+    const Eigen::Vector3d terminal_position = bspline.evaluateDeBoorT(time_origin);
     int seg_num = bspline.getControlPoint().cols() - 3;
 
     bspline.lengthenTime(ratio);
@@ -577,6 +595,8 @@ namespace ego_planner
       point_set.push_back(bspline.evaluateDeBoorT(time));
     }
     UniformBspline::parameterizeToBspline(dt, point_set, start_end_derivative, ctrl_pts);
+    if (bspline_optimizer_->fixedTerminal())
+      constrainCubicTerminal(ctrl_pts, dt, terminal_position, start_end_derivative.at(1), Eigen::Vector3d::Zero());
   }
 
 } // namespace ego_planner

@@ -5,6 +5,25 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_BUILD_TYPE "Release")
 
+option(BSPLINE_TERMINAL_CORE_ONLY "Test cubic terminal/collision helpers without ROS" OFF)
+if(BSPLINE_TERMINAL_CORE_ONLY)
+  find_package(Eigen3 QUIET NO_MODULE)
+  if(NOT Eigen3_FOUND)
+    find_path(EIGEN3_INCLUDE_DIR Eigen/Core PATH_SUFFIXES eigen3)
+    if(NOT EIGEN3_INCLUDE_DIR)
+      message(FATAL_ERROR "Install libeigen3-dev or provide EIGEN3_INCLUDE_DIR")
+    endif()
+    add_library(Eigen3::Eigen INTERFACE IMPORTED)
+    set_target_properties(Eigen3::Eigen PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${EIGEN3_INCLUDE_DIR}")
+  endif()
+  add_executable(terminal_core_test test/test_terminal.cpp src/uniform_bspline.cpp)
+  target_include_directories(terminal_core_test PRIVATE include)
+  target_link_libraries(terminal_core_test Eigen3::Eigen)
+  enable_testing()
+  add_test(NAME terminal_core COMMAND terminal_core_test)
+  return()
+endif()
+
 add_compile_options(-Wall -O3 -g)
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -28,6 +47,12 @@ find_package(pcl_conversions REQUIRED)
 find_package(Eigen3 REQUIRED)
 
 if(BUILD_TESTING)
+  find_package(ament_cmake_test REQUIRED)
+  add_executable(terminal_core_test test/test_terminal.cpp src/uniform_bspline.cpp)
+  target_include_directories(terminal_core_test PRIVATE include)
+  target_link_libraries(terminal_core_test Eigen3::Eigen)
+  ament_add_test(terminal_core COMMAND $<TARGET_FILE:terminal_core_test>
+    GENERATE_RESULT_FOR_RETURN_CODE_ZERO)
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights
   # comment the line when a copyright and license is added to all source files

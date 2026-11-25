@@ -98,3 +98,29 @@ ros2 launch ego_planner swarm_large.launch.py
 ```
 ros2 launch ego_planner single_run_in_sim.launch.py use_mockamap:=True use_dynamic:=False
 ```
+## Fixed-goal PX4 execution
+
+`optimization/fixed_terminal` defaults to `false`, preserving the free-end
+receding-horizon planner. A complete fixed-goal executor can enable it to
+freeze the final cubic control points. The manager applies the requested
+terminal position/velocity and zero acceleration before rebound optimization,
+reapplies that boundary after time reparameterization, and checks the complete
+curve (including its endpoint) for occupancy before publication. No published
+curve is modified by the executor. Occupied fixed goals are rejected.
+
+`planning/cancel` (`std_msgs/msg/Empty`, reliable, volatile) clears the active
+planner target and returns to `WAIT_TARGET` (or `INIT` before odometry). The
+flight manager should cancel its execution lease and hold/land independently;
+this notification only stops planning and never commands the flight controller.
+
+Native terminal and complete-collision tests require only C++17 and Eigen3:
+
+```bash
+cmake -S src/planner/bspline_opt -B build/terminal_core \
+  -DBSPLINE_TERMINAL_CORE_ONLY=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build/terminal_core -j2
+ctest --test-dir build/terminal_core --output-on-failure
+```
+
+Full ROS 2 optimizer, cancellation transport and hardware behavior require
+validation in the deployment environment.

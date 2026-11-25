@@ -1,5 +1,6 @@
 #include "bspline_opt/bspline_optimizer.h"
 #include "bspline_opt/gradient_descent_optimizer.h"
+#include <stdexcept>
 // using namespace std;
 
 namespace ego_planner
@@ -19,6 +20,7 @@ namespace ego_planner
     node->declare_parameter("optimization/max_acc", -1.0);
 
     node->declare_parameter("optimization/order", 3);
+    node->declare_parameter("optimization/fixed_terminal", false);
 
     node->get_parameter("optimization/lambda_smooth", lambda1_);
     node->get_parameter("optimization/lambda_collision", lambda2_);
@@ -31,6 +33,9 @@ namespace ego_planner
     node->get_parameter("optimization/max_acc", max_acc_);
 
     node->get_parameter("optimization/order", order_);
+    node->get_parameter("optimization/fixed_terminal", fixed_terminal_);
+    if (fixed_terminal_ && order_ != 3)
+      throw std::invalid_argument("fixed terminal execution requires cubic splines");
   }
 
   void BsplineOptimizer::setEnvironment(const GridMap::Ptr &map)
@@ -501,7 +506,8 @@ namespace ego_planner
     bool occ, last_occ = false;
     // 标识片段的起点和终点是否找到
     bool flag_got_start = false, flag_got_end = false, flag_got_end_maybe = false;
-    int i_end = (int)init_points.cols() - order_ - ((int)init_points.cols() - 2 * order_) / 3; // only check closed 2/3 points.
+    int i_end = fixed_terminal_ ? (int)init_points.cols() - order_ :
+        (int)init_points.cols() - order_ - ((int)init_points.cols() - 2 * order_) / 3;
     // 遍历所有点
     for (int i = order_; i <= i_end; ++i)
     {
@@ -874,7 +880,8 @@ namespace ego_planner
   void BsplineOptimizer::calcSwarmCost(const Eigen::MatrixXd &q, double &cost, Eigen::MatrixXd &gradient)
   {
     cost = 0.0;
-    int end_idx = q.cols() - order_ - (double)(q.cols() - 2 * order_) * 1.0 / 3.0; // Only check the first 2/3 points
+    int end_idx = fixed_terminal_ ? q.cols() - order_ :
+        q.cols() - order_ - (double)(q.cols() - 2 * order_) / 3.0;
     const double CLEARANCE = swarm_clearance_ * 2;
     double t_now = rclcpp::Clock().now().seconds();
     constexpr double a = 2.0, b = 1.0, inv_a2 = 1 / a / a, inv_b2 = 1 / b / b;
@@ -1304,7 +1311,7 @@ namespace ego_planner
     int in_id, out_id;
     vector<std::pair<int, int>> segment_ids;
     bool flag_new_obs_valid = false;
-    int i_end = end_idx - (end_idx - order_) / 3;
+    int i_end = fixed_terminal_ ? end_idx : end_idx - (end_idx - order_) / 3;
     for (int i = order_ - 1; i <= i_end; ++i)
     {
 
@@ -1543,7 +1550,7 @@ namespace ego_planner
     iter_num_ = 0;
     int start_id = order_;
     // int end_id = this->cps_.size - order_; //Fixed end
-    int end_id = this->cps_.size; // Free end
+    int end_id = fixed_terminal_ ? this->cps_.size - order_ : this->cps_.size;
     // 变量个数
     variable_num_ = 3 * (end_id - start_id);
 

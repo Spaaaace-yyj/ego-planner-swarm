@@ -124,6 +124,7 @@ namespace ego_planner
     bool BsplineOptimizeTrajRefine(const Eigen::MatrixXd &init_points, const double ts, Eigen::MatrixXd &optimal_points);
 
     inline int getOrder(void) { return order_; }
+    bool fixedTerminal() const { return fixed_terminal_; }
     inline double getSwarmClearance(void) { return swarm_clearance_; }
 
   private:
@@ -154,6 +155,7 @@ namespace ego_planner
     double start_time_;                 // global time for moving obstacles
 
     /* optimization parameters */
+    bool fixed_terminal_ = false; // Freeze the last three control points in fixed-goal mode.
     int order_;                    // bspline degree
     double lambda1_;               // jerk smoothness weight
     double lambda2_, new_lambda2_; // distance weight

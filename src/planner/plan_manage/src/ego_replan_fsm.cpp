@@ -111,6 +111,13 @@ namespace ego_planner
         });
 
     bspline_pub_ = node_->create_publisher<traj_utils::msg::Bspline>("planning/bspline", 10);
+    cancel_sub_ = node_->create_subscription<std_msgs::msg::Empty>("planning/cancel", 1,
+      [this](std_msgs::msg::Empty::ConstSharedPtr) {
+        have_target_ = false;
+        have_new_target_ = false;
+        flag_escape_emergency_ = false;
+        changeFSMExecState(have_odom_ ? WAIT_TARGET : INIT, "CANCEL");
+      });
     data_disp_pub_ = node_->create_publisher<traj_utils::msg::DataDisp>("planning/data_display", 100);
 
     if (target_type_ == TARGET_TYPE::MANUAL_TARGET)
@@ -969,7 +976,7 @@ namespace ego_planner
         break;
       }
     }
-    if (t > planner_manager_->global_data_.global_duration_) // Last global point
+    if (t >= planner_manager_->global_data_.global_duration_) // Last global point
     {
       local_target_pt_ = end_pt_;
       planner_manager_->global_data_.last_progress_time_ = planner_manager_->global_data_.global_duration_;
