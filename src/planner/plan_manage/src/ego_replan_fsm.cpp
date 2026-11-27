@@ -1,5 +1,7 @@
 
 #include <ego_planner/ego_replan_fsm.h>
+#include <cmath>
+#include <stdexcept>
 
 namespace ego_planner
 {
@@ -16,6 +18,9 @@ namespace ego_planner
 
     node_->declare_parameter("fsm/flight_type", -1);
     node_->declare_parameter("fsm/stamped_goal_3d", false);
+    nearby_goal_radius_ = node_->declare_parameter("fsm/nearby_goal_radius", 0.0);
+    if (!std::isfinite(nearby_goal_radius_) || nearby_goal_radius_ < 0. || nearby_goal_radius_ > 2.)
+      throw std::invalid_argument("fsm/nearby_goal_radius must be in [0,2] metres");
     node_->declare_parameter("fsm/thresh_replan_time", -1.0);
     node_->declare_parameter("fsm/thresh_no_replan_meter", -1.0);
     node_->declare_parameter("fsm/planning_horizon", -1.0);
@@ -260,7 +265,7 @@ namespace ego_planner
 
     init_pt_ = odom_pos_;
     Eigen::Vector3d end_wp(p.x, p.y, stamped ? p.z : 1.0);
-    if (!planner_manager_->checkFixedGoal(end_wp, odom_pos_))
+    if (!planner_manager_->resolveFixedGoal(end_wp, odom_pos_, nearby_goal_radius_))
     {
       rejected_goal_pub_->publish(*msg); // Echo the original stamp/frame/position for request correlation.
       return;

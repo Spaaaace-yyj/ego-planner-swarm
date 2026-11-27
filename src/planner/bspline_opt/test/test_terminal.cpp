@@ -28,6 +28,31 @@ int main()
     check(std::strcmp(goalOccupancyReason(0,1),"inflation_only")==0);
     check(std::strcmp(goalOccupancyReason(0,-1),"outside_map")==0);
     check(std::strcmp(goalOccupancyReason(1,0),"occupied")==0);
+    const Eigen::Vector3d requested(1.,0.,1.), vehicle(0.,0.,1.);
+    // Simulated wall + inflation: choose an observed free stop on the aircraft side,
+    // without changing height or shrinking the obstacle clearance.
+    auto free = [](const Eigen::Vector3d& p) { return p.x() <= .7 + 1e-10; };
+    auto stop = nearbyFreeGoal(requested,vehicle,.5,.1,free);
+    check(stop.has_value()); near(*stop,Eigen::Vector3d(.7,0.,1.));
+    auto all_free = [](const Eigen::Vector3d&){return true;};
+    auto blocked = [](const Eigen::Vector3d&){return false;};
+    near(*nearbyFreeGoal(requested,vehicle,.5,.1,all_free),requested);
+    check(!nearbyFreeGoal(requested,vehicle,.2,.1,free));
+    check(!nearbyFreeGoal(requested,vehicle,.5,.1,blocked));
+    check(!nearbyFreeGoal(requested,vehicle,0.,.1,all_free));
+    check(!nearbyFreeGoal(requested,vehicle,NAN,.1,all_free));
+    check(!nearbyFreeGoal(requested,vehicle,2.1,.1,all_free));
+    check(!nearbyFreeGoal(requested,vehicle,.5,0.,all_free));
+    check(!nearbyFreeGoal(requested,vehicle,.5,NAN,all_free));
+    check(!nearbyFreeGoal(Eigen::Vector3d(NAN,0,1),vehicle,.5,.1,all_free));
+    // Equal-distance free candidates: deterministic tie toward the aircraft.
+    auto ring = [](const Eigen::Vector3d& p){return (p-Eigen::Vector3d(1,0,1)).norm() >= .1-1e-10;};
+    near(*nearbyFreeGoal(requested,vehicle,.5,.1,ring),Eigen::Vector3d(.9,0,1));
+    int visits=0;
+    auto bounded=nearbyFreeGoal(requested,vehicle,2.,1e-9,[&](const Eigen::Vector3d& p){
+      ++visits; check(std::abs(p.z()-1.)<1e-12); check((p-requested).norm()<=2.+1e-9); return false;
+    });
+    check(!bounded && visits<=65*65);
     std::mt19937 rng(49017);
     std::uniform_real_distribution<double> value(-2.,2.), interval(.1,2.);
     for (int n = 0; n < 200; ++n)

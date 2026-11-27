@@ -46,6 +46,7 @@ namespace ego_planner
 
     bool checkCollision(int drone_id);
     bool checkFixedGoal(const Eigen::Vector3d& goal, const Eigen::Vector3d& vehicle);
+    bool resolveFixedGoal(Eigen::Vector3d& goal, const Eigen::Vector3d& vehicle, double radius);
     
 
     PlanParameters pp_;

@@ -47,6 +47,29 @@ namespace ego_planner
     visualization_ = vis;
   }
 
+  bool EGOPlannerManager::resolveFixedGoal(Eigen::Vector3d& goal, const Eigen::Vector3d& vehicle, double radius)
+  {
+    if (!bspline_optimizer_->fixedTerminal()) return true;
+    // Preserve exact free goals. Unknown space is never selected as a fallback stop.
+    if (goal.allFinite() && vehicle.allFinite() &&
+        !goalOccupancyReason(grid_map_->getOccupancy(goal), grid_map_->getInflateOccupancy(goal))) return true;
+    const auto stop = nearbyFreeGoal(goal, vehicle, radius, grid_map_->getResolution(),
+      [this](const Eigen::Vector3d& p) {
+        return grid_map_->isInMap(p) && !grid_map_->isUnknown(p) &&
+               !goalOccupancyReason(grid_map_->getOccupancy(p), grid_map_->getInflateOccupancy(p));
+      });
+    if (stop)
+    {
+      RCLCPP_INFO(rclcpp::get_logger("ego_planner"),
+        "Using nearby free stop: requested=[%.3f,%.3f,%.3f] stop=[%.3f,%.3f,%.3f] adjustment=%.3fm radius=%.3fm; path still requires collision checks",
+        goal.x(), goal.y(), goal.z(), stop->x(), stop->y(), stop->z(), (*stop-goal).norm(), radius);
+      goal = *stop;
+      return true;
+    }
+    RCLCPP_WARN(rclcpp::get_logger("ego_planner"), "No observed free stop within same-height radius %.3fm", radius);
+    return checkFixedGoal(goal, vehicle);
+  }
+
   bool EGOPlannerManager::checkFixedGoal(const Eigen::Vector3d& goal, const Eigen::Vector3d& vehicle)
   {
     if (!bspline_optimizer_->fixedTerminal()) return true;
@@ -78,7 +101,9 @@ namespace ego_planner
     static int count = 0;
     printf("\033[47;30m\n[drone %d replan %d]==============================================\033[0m\n", pp_.drone_id, count++);
 
-    if ((start_pt - local_target_pt).norm() < 0.2)
+    // The executor accepts close goals as holds; avoid the upstream 0.2m dead zone
+    // for short, complete fixed-terminal segments. Preview retains upstream behavior.
+    if ((start_pt - local_target_pt).norm() < (bspline_optimizer_->fixedTerminal() ? 1e-3 : 0.2))
     {
       cout << "Close to goal" << endl;
       continous_failures_count_++;
