@@ -47,6 +47,30 @@ namespace ego_planner
     visualization_ = vis;
   }
 
+  bool EGOPlannerManager::checkFixedGoal(const Eigen::Vector3d& goal, const Eigen::Vector3d& vehicle)
+  {
+    if (!bspline_optimizer_->fixedTerminal()) return true;
+    if (!goal.allFinite() || !vehicle.allFinite())
+    {
+      RCLCPP_WARN(rclcpp::get_logger("ego_planner"),
+                          "Fixed goal rejected: non-finite goal or vehicle position");
+      return false;
+    }
+    const int raw = grid_map_->getOccupancy(goal);
+    const int inflated = grid_map_->getInflateOccupancy(goal);
+    const char* reason = goalOccupancyReason(raw, inflated);
+    if (!reason) return true;
+    Eigen::Vector3d origin, size;
+    grid_map_->getRegion(origin, size);
+    const Eigen::Vector3d upper = origin + size;
+    RCLCPP_WARN(rclcpp::get_logger("ego_planner"),
+      "Fixed goal rejected: reason=%s goal=[%.3f,%.3f,%.3f] vehicle=[%.3f,%.3f,%.3f] "
+      "raw=%d inflated=%d map_min=[%.3f,%.3f,%.3f] map_max=[%.3f,%.3f,%.3f] resolution=%.3f",
+      reason, goal.x(), goal.y(), goal.z(), vehicle.x(), vehicle.y(), vehicle.z(), raw, inflated,
+      origin.x(), origin.y(), origin.z(), upper.x(), upper.y(), upper.z(), grid_map_->getResolution());
+    return false;
+  }
+
   bool EGOPlannerManager::reboundReplan(Eigen::Vector3d start_pt, Eigen::Vector3d start_vel,
                                         Eigen::Vector3d start_acc, Eigen::Vector3d local_target_pt,
                                         Eigen::Vector3d local_target_vel, bool flag_polyInit, bool flag_randomPolyTraj)
@@ -62,11 +86,7 @@ namespace ego_planner
     }
 
     bspline_optimizer_->setLocalTargetPt(local_target_pt);
-    if (bspline_optimizer_->fixedTerminal() && grid_map_->getInflateOccupancy(local_target_pt))
-    {
-      RCLCPP_WARN(rclcpp::get_logger("ego_planner"), "Fixed goal is occupied/outside map; planning rejected");
-      return false;
-    }
+    if (!checkFixedGoal(local_target_pt, start_pt)) return false;
 
     rclcpp::Time t_start = rclcpp::Clock().now();
     rclcpp::Duration t_init(0, 0), t_opt(0, 0), t_refine(0, 0);

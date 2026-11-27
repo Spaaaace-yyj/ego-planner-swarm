@@ -2,6 +2,7 @@
 #include <iostream>
 #include <random>
 #include <stdexcept>
+#include <cstring>
 
 namespace
 {
@@ -21,6 +22,12 @@ int main()
   using namespace ego_planner;
   try
   {
+    check(goalOccupancyReason(0,0)==nullptr);
+    check(std::strcmp(goalOccupancyReason(-1,-1),"outside_map")==0);
+    check(std::strcmp(goalOccupancyReason(1,1),"occupied")==0);
+    check(std::strcmp(goalOccupancyReason(0,1),"inflation_only")==0);
+    check(std::strcmp(goalOccupancyReason(0,-1),"outside_map")==0);
+    check(std::strcmp(goalOccupancyReason(1,0),"occupied")==0);
     std::mt19937 rng(49017);
     std::uniform_real_distribution<double> value(-2.,2.), interval(.1,2.);
     for (int n = 0; n < 200; ++n)

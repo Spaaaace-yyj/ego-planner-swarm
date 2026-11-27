@@ -111,6 +111,7 @@ namespace ego_planner
         });
 
     bspline_pub_ = node_->create_publisher<traj_utils::msg::Bspline>("planning/bspline", 10);
+    rejected_goal_pub_ = node_->create_publisher<geometry_msgs::msg::PoseStamped>("planning/rejected_goal", 1);
     cancel_sub_ = node_->create_subscription<std_msgs::msg::Empty>("planning/cancel", 1,
       [this](std_msgs::msg::Empty::ConstSharedPtr) {
         have_target_ = false;
@@ -259,6 +260,15 @@ namespace ego_planner
 
     init_pt_ = odom_pos_;
     Eigen::Vector3d end_wp(p.x, p.y, stamped ? p.z : 1.0);
+    if (!planner_manager_->checkFixedGoal(end_wp, odom_pos_))
+    {
+      rejected_goal_pub_->publish(*msg); // Echo the original stamp/frame/position for request correlation.
+      return;
+    }
+    active_goal_message_ = *msg;
+    RCLCPP_INFO(node_->get_logger(), "Planner goal: frame=%s goal=[%.3f,%.3f,%.3f] vehicle=[%.3f,%.3f,%.3f]",
+                msg->header.frame_id.c_str(), end_wp.x(), end_wp.y(), end_wp.z(),
+                odom_pos_.x(), odom_pos_.y(), odom_pos_.z());
     planNextWaypoint(end_wp);
   }
 
@@ -490,6 +500,17 @@ namespace ego_planner
       if (!have_target_)
         cout << "wait for goal or trigger." << endl;
       fsm_num = 0;
+    }
+
+    // A persistently blocked endpoint cannot be solved by repeating the optimizer.
+    // Stop once and notify the owner; also covers map changes after initial acceptance.
+    if (have_target_ && !planner_manager_->checkFixedGoal(end_pt_, odom_pos_))
+    {
+      rejected_goal_pub_->publish(active_goal_message_);
+      have_target_ = false;
+      have_new_target_ = false;
+      flag_escape_emergency_ = false;
+      changeFSMExecState(have_odom_ ? WAIT_TARGET : INIT, "GOAL_REJECTED");
     }
 
     switch (exec_state_)

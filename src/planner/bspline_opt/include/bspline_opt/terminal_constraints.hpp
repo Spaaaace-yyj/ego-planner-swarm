@@ -5,6 +5,14 @@
 
 namespace ego_planner
 {
+inline const char* goalOccupancyReason(int raw, int inflated)
+{
+  if (raw < 0 || inflated < 0) return "outside_map";
+  if (raw > 0) return "occupied";
+  if (inflated > 0) return "inflation_only";
+  return nullptr;
+}
+
 // For a uniform cubic spline at its right endpoint:
 // p=(A+4B+C)/6, v=(C-A)/(2h), a=(A-2B+C)/h^2.
 // Apply before optimization/collision checking, never patch a published curve.

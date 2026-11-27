@@ -84,6 +84,8 @@ namespace ego_planner
     rclcpp::Node::SharedPtr node_;
     rclcpp::TimerBase::SharedPtr exec_timer_, safety_timer_;
 
+    geometry_msgs::msg::PoseStamped active_goal_message_;
+    rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr rejected_goal_pub_;
     rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr cancel_sub_;
     rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr waypoint_sub_;
     rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;

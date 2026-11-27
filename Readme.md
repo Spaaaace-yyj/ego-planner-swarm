@@ -124,3 +124,12 @@ ctest --test-dir build/terminal_core --output-on-failure
 
 Full ROS 2 optimizer, cancellation transport and hardware behavior require
 validation in the deployment environment.
+
+Fixed-goal validation reports `outside_map`, `occupied` or `inflation_only`,
+with goal/vehicle coordinates, raw/inflated voxel values and map bounds.
+Invalid targets return to waiting immediately instead of repeatedly running
+the optimizer. `planning/rejected_goal` (`geometry_msgs/msg/PoseStamped`,
+reliable/volatile) echoes the original request unchanged, so an owner can
+match its timestamp, frame and position before cancelling an execution lease.
+The map startup log prints effective dimensions, resolution and quantized
+inflation extent; invalid base geometry fails explicitly at startup.

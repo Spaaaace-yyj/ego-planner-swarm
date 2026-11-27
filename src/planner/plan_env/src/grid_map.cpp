@@ -1,4 +1,6 @@
 #include "plan_env/grid_map.h"
+#include <cmath>
+#include <stdexcept>
 
 // #define current_img_ md_.depth_image_[image_cnt_ & 1]
 // #define last_img_ md_.depth_image_[!(image_cnt_ & 1)]
@@ -83,6 +85,14 @@ void GridMap::initMap(rclcpp::Node::SharedPtr node)
   node_->get_parameter("grid_map/ground_height", mp_.ground_height_);
   node_->get_parameter("grid_map/odom_depth_timeout", mp_.odom_depth_timeout_);
 
+  if (!std::isfinite(mp_.resolution_) || mp_.resolution_ <= 0. ||
+      !std::isfinite(x_size) || x_size <= 0. || !std::isfinite(y_size) || y_size <= 0. ||
+      !std::isfinite(z_size) || z_size <= 0. || !std::isfinite(mp_.ground_height_) ||
+      !std::isfinite(mp_.obstacles_inflation_) || mp_.obstacles_inflation_ < 0.)
+  {
+    throw std::invalid_argument("Invalid grid_map geometry; check that ego_preview.yaml base parameters are loaded before execution overrides");
+  }
+
   if (mp_.virtual_ceil_height_ - mp_.ground_height_ > z_size)
   {
     mp_.virtual_ceil_height_ = mp_.ground_height_ + z_size;
@@ -110,6 +120,13 @@ void GridMap::initMap(rclcpp::Node::SharedPtr node)
 
   mp_.map_min_boundary_ = mp_.map_origin_;
   mp_.map_max_boundary_ = mp_.map_origin_ + mp_.map_size_;
+  const double inflation_voxels = std::ceil(mp_.obstacles_inflation_ / mp_.resolution_);
+  RCLCPP_INFO(node_->get_logger(),
+    "EGO map: frame=%s min=[%.3f,%.3f,%.3f] max=[%.3f,%.3f,%.3f] resolution=%.3f "
+    "inflation=%.3f inflation_voxels=%.0f axis_extent=%.3f",
+    mp_.frame_id_.c_str(), mp_.map_min_boundary_.x(), mp_.map_min_boundary_.y(), mp_.map_min_boundary_.z(),
+    mp_.map_max_boundary_.x(), mp_.map_max_boundary_.y(), mp_.map_max_boundary_.z(), mp_.resolution_,
+    mp_.obstacles_inflation_, inflation_voxels, inflation_voxels * mp_.resolution_);
 
   // initialize data buffers
 
